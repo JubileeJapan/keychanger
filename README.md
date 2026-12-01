@@ -91,3 +91,4 @@ MR·녹음 파일을 올리면 Spotify Basic Pitch(Apache-2.0, 브라우저 안�
 - **마이크**: 휴대폰·태블릿에서는 다른 기기에서 틀어 놓고 들려주면 돼요.
 - 결과는 코드를 눌러 고치고, 줄마다 가사를 적은 다음 「키 바꾸기 · PDF로 저장」으로 키 체인저에 넘길 수 있어요.
 - 방식: 스펙트럼 피크 → 크로마/베이스 크로마 → 박 찾기(동적 계획법) → 키 추정 → 코드 템플릿 점수 + 비터비
+- **가사 따기**: 「📝 가사도 따기」를 누르면 Whisper 음성 인식(transformers.js, Apache-2.0 / ONNX Runtime Web, MIT)을 브라우저 안에서 돌려 가사를 마디 줄마다 넣어요. AI 파일(Xenova/whisper-base 약 80MB, whisper-small 약 250MB)은 처음 한 번 Hugging Face에서 받아 기기에 저장돼요. 라이브러리는 jsDelivr(@huggingface/transformers@4.3.2)에서, wasm은 `web/chords/vendor/`에서 불러와요.

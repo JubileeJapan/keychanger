@@ -1,5 +1,5 @@
 // 오프라인에서도 앱이 열리도록 파일을 저장해 두는 서비스 워커
-const VERSION = 'kc-v15';
+const VERSION = 'kc-v16';
 const CORE = [
   './',
   './index.html',
@@ -20,6 +20,7 @@ const CORE = [
   './chords/',
   './chords/index.html',
   './chords/engine.js',
+  './chords/lyrics-worker.js',
   './piano/',
   './piano/index.html',
   './piano/manifest.webmanifest',
