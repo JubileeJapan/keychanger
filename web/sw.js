@@ -1,5 +1,5 @@
 // 오프라인에서도 앱이 열리도록 파일을 저장해 두는 서비스 워커
-const VERSION = 'kc-v14';
+const VERSION = 'kc-v15';
 const CORE = [
   './',
   './index.html',
@@ -17,6 +17,9 @@ const CORE = [
   './app/vendor/pdf.min.js',
   './app/vendor/pdf.worker.min.js',
   './app/vendor/opensheetmusicdisplay.min.js',
+  './chords/',
+  './chords/index.html',
+  './chords/engine.js',
   './piano/',
   './piano/index.html',
   './piano/manifest.webmanifest',

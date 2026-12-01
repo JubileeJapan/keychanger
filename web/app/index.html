@@ -124,12 +124,14 @@ textarea{width:100%;min-height:260px;resize:vertical;font-family:"Nanum Gothic C
   header.top{flex-wrap:wrap}
   .view{padding:14px}
 }
+@media (max-width:520px){ header.top .hl{display:none} }
 </style>
 </head>
 <body>
 <header class="top">
   <a class="logo" href="../" style="color:inherit;text-decoration:none"><span class="mark">♯</span>키 체인저</a>
-  <a href="../piano/" class="btn sm" style="margin-left:auto;text-decoration:none">🎹 피아노 연습</a>
+  <a href="../chords/" class="btn sm" style="margin-left:auto;text-decoration:none">🎧 <span class="hl">코드 따기</span></a>
+  <a href="../piano/" class="btn sm" style="text-decoration:none">🎹 <span class="hl">피아노 연습</span></a>
   <span id="langBox"></span>
   <div class="tabs" role="tablist" style="margin-left:8px">
     <button class="on" data-tab="chord">코드보</button>
@@ -1287,7 +1289,9 @@ try{ const l=localStorage.getItem('kc-ocr-lang'); $('#ocrLang').value = l || ({j
 $('#ocrLang').addEventListener('change',()=>{ try{ localStorage.setItem('kc-ocr-lang',$('#ocrLang').value); }catch(e){} });
 if('serviceWorker' in navigator && location.protocol==='https:' && !NATIVE){ navigator.serviceWorker.register('../sw.js').catch(()=>{}); }
 $('#fsVal').textContent=st.fs+'px';
-loadText(SAMPLE, true);
+// 코드 따기에서 넘어온 코드보
+(function(){ let t=null; try{ if(new URLSearchParams(location.search).get('from')==='chords'){ t=localStorage.getItem('kc-import'); localStorage.removeItem('kc-import'); } }catch(e){}
+  if(t){ loadText(t, true); try{ const m=/\{title:\s*(.*?)\}/.exec(t); if(m) $('#title').value=m[1]; }catch(e){} history.replaceState(null,'',location.pathname); } else loadText(SAMPLE, true); })();
 document.fonts && document.fonts.ready.then(()=>renderChord());
 </script>
 </body>
