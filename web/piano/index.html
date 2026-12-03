@@ -16,6 +16,7 @@
 <script src="../i18n-dict.js"></script>
 <script src="../i18n.js"></script>
 <script src="vendor/bp.bundle.js"></script>
+<script src="../chords/engine.js"></script>
 <script src="../app/vendor/jszip.min.js"></script>
 <style>
 :root{--bg:#f6f4ef;--panel:#fff;--ink:#1d1b18;--muted:#6f6a62;--line:#e4dfd5;--accent:#c2410c;--soft:#fdeee4;--rh:#f08a3c;--lh:#4f8fd8;--good:#16a34a}
@@ -69,6 +70,10 @@ h2.sec{font-size:15px;margin:26px 0 10px}
 .busy{position:fixed;inset:0;background:rgba(246,244,239,.85);display:none;place-items:center;z-index:50}
 .busy.show{display:grid}
 .busy .card{min-width:300px;text-align:center}
+.choice{display:block;width:100%;text-align:left;border:1.5px solid var(--line);background:#fff;border-radius:14px;padding:12px 14px;margin:8px 0;cursor:pointer;font:inherit;color:inherit}
+.choice:hover{border-color:var(--accent)}
+.choice b{display:block;font-size:15px;margin-bottom:4px}
+.choice span{display:block;color:var(--muted);font-size:12.5px;line-height:1.6}
 .bar{height:8px;background:var(--line);border-radius:99px;overflow:hidden;margin-top:12px}
 .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
 /* ---------- 연습 화면 ---------- */
@@ -217,6 +222,8 @@ h2.sec{font-size:15px;margin:26px 0 10px}
   <div style="margin:12px 0 4px;font-size:13px">음 찾기 감도 <span id="sensVal" style="color:var(--muted)"></span></div>
   <input type="range" id="sens" min="0.1" max="0.7" step="0.05" value="0.4" style="width:100%">
   <div style="font-size:12px;color:var(--muted);line-height:1.6">낮추면 음이 많아지고(잡음 포함), 높이면 또렷한 음만 남아요. MR에서 바로 바꾼 곡에서만 조절할 수 있어요.</div>
+  <div id="mrPatRow" class="hidden" style="margin:14px 0 4px;font-size:13px">반주 패턴 <select id="mrPat" style="margin-left:6px"></select>
+    <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-top:4px">MR에서 찾은 코드로 만든 반주예요. 패턴을 바꾸면 바로 다시 만들어요.</div></div>
   <div style="margin:14px 0 6px;font-size:13px">악보 위치 맞추기 (MR과 음이 어긋날 때)</div>
   <div style="display:flex;gap:6px;align-items:center"><button class="btn sm" id="offM">− 0.05초</button><span id="offVal" style="min-width:60px;text-align:center">0.00초</span><button class="btn sm" id="offP">+ 0.05초</button></div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
@@ -226,6 +233,15 @@ h2.sec{font-size:15px;margin:26px 0 10px}
   </div>
   <div id="midiStatus" style="font-size:12px;color:var(--muted);margin-top:8px"></div>
   <div style="text-align:right;margin-top:14px"><button class="btn sm primary" id="moreClose">닫기</button></div>
+</div></div>
+
+<div class="busy" id="mrChoice"><div class="card" style="text-align:left;max-width:520px">
+  <b style="font-size:16px">이 음원을 어떻게 바꿀까요?</b>
+  <div id="mcFile" style="color:var(--muted);font-size:12px;margin-top:4px"></div>
+  <button class="choice" id="mcChord"><b>🎹 MR → 코드 반주 만들기 (추천)</b><span>찬양 MR(반주 음원)의 코드와 박자를 찾아서, 왼손은 베이스·오른손은 코드로 된 반주를 만들어요. MR을 틀어 놓고 같이 반주 연습할 수 있어요.</span></button>
+  <div style="display:flex;gap:8px;align-items:center;font-size:13px;margin:-2px 0 10px 4px">반주 패턴 <select id="mcPat"></select></div>
+  <button class="choice" id="mcNotes"><b>🎵 음을 그대로 받아 적기</b><span>피아노 독주나 멜로디가 또렷한 음원에 좋아요. 드럼·베이스가 섞인 밴드 MR은 음이 뒤섞일 수 있어요.</span></button>
+  <div style="text-align:right;margin-top:6px"><button class="btn sm" id="mcX">취소</button></div>
 </div></div>
 
 <div class="busy" id="guide"><div class="card" style="text-align:left;max-width:560px">
@@ -308,7 +324,7 @@ async function handleFile(f){
     if(/\.midi?$/i.test(f.name)) return importMidi(f, name);
     if(/\.(musicxml|xml|mxl)$/i.test(f.name)) return importMusicXml(f, name);
     if(/\.pdf$/i.test(f.name) || /^image\//.test(f.type)) return showScoreGuide(f.name);
-    await transcribe(f, name);
+    await askMr(f, name);
   }catch(e){ console.error(e); busy(false); alert(T('파일을 처리하지 못했어요: {0}',e.message||e)); }
 }
 
@@ -348,6 +364,71 @@ function notesFromRaw(sens){
   return nt.map(n=>({t:+n.startTimeSeconds.toFixed(3), d:+Math.max(0.08,n.durationSeconds).toFixed(3), p:n.pitchMidi, v:+(n.amplitude||0.5).toFixed(2)}))
            .filter(n=>n.p>=33 && n.p<=100).sort((a,b)=>a.t-b.t||b.p-a.p);
 }
+
+/* --- MR → 코드 반주 (코드 따기 엔진으로 코드·박자를 찾고, 그 박자에 맞춰 반주 만들기) --- */
+const MR_PATS=[['whole','쉽게 (코드 바뀔 때만)'],['kung','쿵짝 (베이스–코드)'],['beat','박마다 코드'],['arp','아르페지오 (8분음표)']];
+function fillPatSel(sel, v){ sel.innerHTML=''; MR_PATS.forEach(([k,l])=>{ const o=document.createElement('option'); o.value=k; o.textContent=T(l); sel.appendChild(o); }); sel.value=v||'kung'; }
+function askMr(f, name){
+  return new Promise(res=>{
+    fillPatSel($('#mcPat'), (()=>{ try{ return localStorage.getItem('kc-mrpat'); }catch(e){ return null; } })());
+    $('#mcFile').textContent=f.name; $('#mrChoice').classList.add('show');
+    const done=()=>{ $('#mrChoice').classList.remove('show'); };
+    $('#mcChord').onclick=async()=>{ done(); const pat=$('#mcPat').value; try{ localStorage.setItem('kc-mrpat',pat); }catch(e){} try{ await mrToSong(f,name,pat); }catch(e){ console.error(e); busy(false); alert(T('파일을 처리하지 못했어요: {0}',e.message||e)); } res(); };
+    $('#mcNotes').onclick=async()=>{ done(); try{ await transcribe(f,name); }catch(e){ console.error(e); busy(false); alert(T('파일을 처리하지 못했어요: {0}',e.message||e)); } res(); };
+    $('#mcX').onclick=()=>{ done(); res(); };
+  });
+}
+async function mrToSong(f, name, pat){
+  busy(true,T('음원 여는 중…'), f.name); bar(0.02);
+  const buf=await f.arrayBuffer();
+  const ctx=new (window.AudioContext||window.webkitAudioContext)();
+  const decoded=await ctx.decodeAudioData(buf.slice(0)); ctx.close && ctx.close();
+  const SR=KCE.SR, off=new OfflineAudioContext(1, Math.ceil(decoded.duration*SR), SR);
+  const src=off.createBufferSource(); src.buffer=decoded; src.connect(off.destination); src.start();
+  const mono=(await off.startRendering()).getChannelData(0);
+  busy(true,T('코드와 박자를 찾는 중…'));
+  const st=new KCE.Streamer(), step=SR*8;
+  for(let i=0;i<mono.length;i+=step){ st.push(mono.subarray(i,i+step)); bar(0.05+0.9*i/mono.length); await new Promise(r=>setTimeout(r,0)); }
+  st.finish();
+  const an=KCE.analyze(st,{}); const path=KCE.decode(an,{level:'normal'}); const m=KCE.autoMeter(path,an.bpm);
+  const bars=KCE.toBars(an,path,m.bpb,m.phase);
+  if(!bars.length) throw new Error(T('코드를 찾지 못했어요. 소리가 너무 작거나 짧아요.'));
+  const mr={ beats:an.beats.map(x=>+x.toFixed(3)), bars:bars.map(b=>({t0:+b.t0.toFixed(3),t1:+b.t1.toFixed(3),chords:b.chords})), key:an.key, bpm:Math.round(an.bpm), bpb:m.bpb };
+  const g=genMr(mr, pat);
+  const song={ id:'s'+Date.now(), title:name, created:Date.now(), duration:decoded.duration, notes:g.notes, marks:g.marks, keepAll:true, mr, mrPat:pat, audio:f, offset:0 };
+  busy(true,T('저장 중…')); bar(1);
+  try{ await DB.put(song); }catch(e){ console.warn('저장 실패', e); }
+  busy(false); renderSongs(); openSong(song, null);
+}
+function genMr(mr, pat){
+  const notes=[], marks=[], beats=mr.beats; let center=65, prevName=null;
+  const R=(v,t,d)=>v.forEach(p=>notes.push({t:+t.toFixed(3),d:+Math.max(0.1,d).toFixed(3),p,v:0.8,forceHand:'R'}));
+  const L=(p,t,d)=>notes.push({t:+t.toFixed(3),d:+Math.max(0.1,d).toFixed(3),p,v:0.8,forceHand:'L'});
+  for(const bar of mr.bars){
+    const n=bar.chords.length, len=(bar.t1-bar.t0)/n;
+    const bb=beats.filter(b=>b>=bar.t0-0.03 && b<bar.t1-0.05);
+    const per=bb.length>1?(bb[bb.length-1]-bb[0])/(bb.length-1):(bar.t1-bar.t0)/(mr.bpb||4);
+    bar.chords.forEach((c,ci)=>{
+      const t0=bar.t0+ci*len, t1=t0+len;
+      if(!c){ prevName=null; return; }
+      const ty=KCE.TYPES[c.type], iv=(ty && c.type!=='raw')?ty.iv:[0,4,7];
+      const v=voice(c.root, iv, center); center=(v.reduce((a,b)=>a+b,0)/v.length)*0.5+65*0.5;
+      const bass=bassOf(c.bass), fifth=bassOf((c.root+7)%12);
+      const name=KCE.chordName(c, mr.key); if(name!==prevName) marks.push({t:+t0.toFixed(3), text:name}); prevName=name;
+      const bt=bb.filter(b=>b>=t0-0.03 && b<t1-0.05); if(!bt.length) bt.push(t0);
+      if(pat==='whole'){ R(v,t0,(t1-t0)*0.95); L(bass,t0,(t1-t0)*0.95); }
+      else if(pat==='beat'){ bt.forEach(t=>R(v,t,per*0.85)); L(bass,t0,(t1-t0)*0.95); }
+      else if(pat==='arp'){ L(bass,t0,(t1-t0)*0.95); const seq=v.length>=4?[v[0],v[1],v[2],v[3],v[2],v[1]]:[v[0],v[1],v[2],v[1]]; let k=0;
+        bt.forEach(t=>{ for(let h=0;h<2;h++){ R([seq[k%seq.length]], t+h*per/2, per/2*0.9); k++; } }); }
+      else { // 쿵짝: 1·3박 베이스(3박은 5음), 2·4박 코드 / 3박자는 1박 베이스, 2·3박 코드
+        bt.forEach(t=>{ const k=Math.round((t-bar.t0)/per); const on=(mr.bpb===3||mr.bpb===6)?(k%3===0):(k%2===0);
+          if(on) L((k%4===2 && fifth!==bass)?fifth:bass, t, per*0.9); else R(v,t,per*0.85); }); }
+    });
+  }
+  notes.sort((a,b)=>a.t-b.t||b.p-a.p);
+  return {notes, marks};
+}
+$('#mrPat').onchange=async()=>{ const s=cur.song; if(!s||!s.mr) return; s.mrPat=$('#mrPat').value; const g=genMr(s.mr,s.mrPat); s.notes=g.notes; s.marks=g.marks; try{ localStorage.setItem('kc-mrpat',s.mrPat); await DB.put(s); }catch(e){} prepare(); layoutKeys(); reset(); };
 
 /* --- MIDI 파일 → 음표 (가장 정확) --- */
 async function importMidi(f, name){
@@ -654,7 +735,7 @@ function pickMelody(notes){
     for(const n of r){ const last=out[out.length-1]; if(last && Math.abs(n.t-last.t)<0.02){ if(n.p>last.p) out[out.length-1]=n; continue; } out.push(n); }
     return out.map(n=>({...n,hand:'R'}));
   }
-  const cand=notes.filter(n=>n.p>=55 && n.v>=0.25);
+  const cand=notes.filter(n=>n.p>=60 && n.v>=0.25);   // 가운데 도(C4)부터 오른손
   const out=[];
   for(const n of cand){
     const last=out[out.length-1];
@@ -673,7 +754,7 @@ function pickBoth(notes){
   }
   const mel=pickMelody(notes);
   const bass=[];
-  for(const n of notes.filter(n=>n.p<55 && n.p>=36 && n.v>=0.3)){
+  for(const n of notes.filter(n=>n.p<60 && n.p>=33 && n.v>=0.3)){   // 가운데 도 아래는 왼손
     const last=bass[bass.length-1];
     if(last && n.t-last.t<0.2){ if(n.p<last.p) bass[bass.length-1]=n; continue; }
     bass.push(n);
@@ -705,6 +786,8 @@ function openSong(song, rawData){
   if(song.audio){ cur.url=URL.createObjectURL(song.audio); const a=new Audio(cur.url); a.preload='auto'; a.preservesPitch=true; a.mozPreservesPitch=true; a.webkitPreservesPitch=true; a.volume=+$('#mrVol').value; cur.audioEl=a; }
   $('#sens').value=song.sens||0.4; $('#sensVal').textContent=raw?`(${song.sens||0.4})`:T('(이 곡은 조절 불가)'); $('#sens').disabled=!raw;
   $('#offVal').textContent=T('{0}초',(song.offset||0).toFixed(2));
+  $('#mrPatRow').classList.toggle('hidden',!song.mr); if(song.mr) fillPatSel($('#mrPat'), song.mrPat);
+  if(song.mr){ cur.hand='both'; $$('#handSeg button').forEach(x=>x.classList.toggle('on', x.dataset.v==='both')); }
   $('#guideSnd').checked=!song.audio;   // MR이 없는 곡(샘플·악보)은 멜로디 소리를 켜서 들으며 연습
   $('#home').classList.add('hidden'); $('#play').classList.remove('hidden');
   prepare(); resize(); reset();
