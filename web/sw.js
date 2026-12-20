@@ -1,5 +1,5 @@
 // 오프라인에서도 앱이 열리도록 파일을 저장해 두는 서비스 워커
-const VERSION = 'kc-v18';
+const VERSION = 'kc-v19';
 const CORE = [
   './',
   './index.html',
@@ -60,7 +60,7 @@ self.addEventListener('fetch', e => {
 
   // 페이지와 설정: 네트워크 우선(최신 버전), 실패하면 저장본
   if (req.mode === 'navigate' || url.pathname.endsWith('config.js')) {
-    e.respondWith(fetch(req).then(r => {
+    e.respondWith(fetch(req, { cache: 'no-cache' }).then(r => {
       const copy = r.clone(); caches.open(VERSION).then(c => c.put(req, copy)); return r;
     }).catch(() => caches.match(req).then(r => r || caches.match('./app/index.html'))));
     return;
