@@ -416,7 +416,8 @@ function trChord(ch, shift, arr){
   return r + m[2] + b;
 }
 // 사진·PDF에서 자주 섞이는 글자(©→C, 전각 Ａ→A)를 코드로 바로잡기 — 코드 줄일 때만
-function normGlyphs(s){ return s.replace(/[©ⓒⒸ]/g,'C').replace(/[Ａ-Ｇ]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)).replace(/＃/g,'#').replace(/ｍ/g,'m').replace(/[／]/g,'/'); }
+const SUBSUP={'₀':'0','₁':'1','₂':'2','₃':'3','₄':'4','₅':'5','₆':'6','₇':'7','₈':'8','₉':'9','⁰':'0','¹':'1','²':'2','³':'3','⁴':'4','⁵':'5','⁶':'6','⁷':'7','⁸':'8','⁹':'9','⁺':'+','⁻':'-','₊':'+','₋':'-'};
+function normGlyphs(s){ return s.replace(/[₀-₉⁰¹²³⁴-⁹⁺⁻₊₋]/g,ch=>SUBSUP[ch]||ch).replace(/[¦｜│┃]/g,'|').replace(/([A-G][#b♯♭]?(?:m|maj|sus|add)?)[ \u00a0]([2-9]|11|13)(?=\s|$)/g,'$1$2').replace(/[©ⓒⒸ]/g,'C').replace(/[Ａ-Ｇ]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)).replace(/＃/g,'#').replace(/ｍ/g,'m').replace(/[／]/g,'/'); }
 // 「[Intro] C Am7 G F」처럼 앞에 구간 이름이 붙은 코드 줄 나누기
 const LABEL_PREFIX_RE=/^(\s*(?:\[[^\]]{1,24}\]|\(?(?:intro|verse|chorus|pre-?chorus|bridge|outro|interlude|instrumental|solo|tag|ending|coda|전주|간주|후주|후렴|브릿지|イントロ|アウトロ|間奏|前奏|後奏)\b[^\s]{0,6}\)?:?))(\s+)(.+)$/i;
 function fixLine(raw){
