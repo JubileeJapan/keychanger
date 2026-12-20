@@ -325,7 +325,7 @@
   // ---------- 전체 분석 ----------
   function analyze(st, opts) {
     opts = opts || {};
-    const bt = beatTrack(st.onset, opts);
+    const bt = opts.beats ? { bpm: opts.bpm || 100, beats: opts.beats } : beatTrack(st.onset, opts);
     const tun = st.tuning();
     const bs = beatSync(st, bt.beats, tun);
     const an = { bpm: bt.bpm, beats: bt.beats, chroma: bs.chroma, bass: bs.bass, energy: bs.energy, tuning: tun };

@@ -77,6 +77,13 @@ input[type=text]:focus,select:focus{border-color:var(--accent)}
 .line input.lyr{width:100%;margin-top:4px;border:0;border-bottom:1px dashed var(--line);border-radius:0;padding:4px 2px;font-size:13px;background:transparent}
 .line input.lyr::placeholder{color:#cfc8bb}
 .line input.lyr:focus{border-bottom-color:var(--accent)}
+.sepbox{background:#f6f3ff;border:1px solid #e0d8fb;border-radius:12px;padding:10px 12px;margin-bottom:12px}
+.mx{display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px;align-items:center;margin:10px 0}
+.mx .lb{font-weight:700;white-space:nowrap}
+.mx input[type=range]{width:100%}
+.mx .mute.on{background:#fee2e2;border-color:#fca5a5}
+.mxbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.mxbar input[type=range]{flex:1;min-width:160px}
 .lyrbox{background:#f4f8ff;border:1px solid #d7e3fb;border-radius:12px;padding:10px 12px;margin-bottom:12px}
 .lyrbox select{padding:6px 8px}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
@@ -172,6 +179,35 @@ audio{width:100%;max-width:640px;margin:6px 0 10px}
       <div class="opt"><span>마디 시작</span><button class="btn sm" id="phL">◀</button><button class="btn sm" id="phR">▶</button></div>
       <div class="opt"><span>코드 표현</span><select id="levelSel"><option value="simple">간단히 (장·단조만)</option><option value="normal" selected>보통 (7·sus)</option><option value="detail">자세히 (maj7·dim 등)</option></select></div>
     </div>
+    <div class="sepbox">
+      <div class="row">
+        <b>🎚 음원 분리</b>
+        <span class="small">보컬 · 드럼 · 베이스 · 그 밖의 악기로 나눠요</span>
+        <button class="btn" id="sepGo" style="margin-left:auto">🎚 나누기 시작</button>
+      </div>
+      <div id="sepProg" class="hidden"><div class="prog"><i></i></div><span class="small" id="sepMsg"></span></div>
+      <p class="small" id="sepNote" style="margin:6px 0 0">AI가 소리를 4개로 나눠요. 보컬을 끈 MR이나 보컬만 있는 소리를 만들 수 있어요. 처음 한 번 AI 파일(약 170MB)을 받아요. PC의 Chrome·Edge를 추천해요. 그래픽 가속이 되면 몇 분, 안 되면 곡 길이의 몇 배가 걸려요.</p>
+      <div id="mixer" class="hidden">
+        <div class="mxbar">
+          <button class="btn sm" data-pre="mr">🎤✕ MR 만들기 (보컬 끄기)</button>
+          <button class="btn sm" data-pre="vo">🎤 보컬만</button>
+          <button class="btn sm" data-pre="nodr">🥁✕ 드럼 빼기</button>
+          <button class="btn sm" data-pre="all">🎵 전부</button>
+        </div>
+        <div class="mx" id="mxRows"></div>
+        <div class="mxbar">
+          <button class="btn primary sm" id="mxPlay">▶ 듣기</button>
+          <input type="range" id="mxSeek" min="0" max="1" step="0.01" value="0">
+          <span class="small" id="mxTime">0:00</span>
+        </div>
+        <div class="mxbar">
+          <button class="btn sm" id="mxSave">⬇ 지금 소리 저장 (WAV)</button>
+          <button class="btn sm" id="mxSaveAll">⬇ 4개 따로 저장</button>
+          <button class="btn sm" id="mxChords">🎸 나눈 소리로 코드 다시 찾기</button>
+        </div>
+        <p class="small" style="margin:4px 0 0">나눈 다음에는 마디를 누르면 이 소리로 들려주고, 가사 따기도 보컬만 들어서 더 정확해요.</p>
+      </div>
+    </div>
     <div class="lyrbox">
       <div class="row">
         <b>📝 가사 따기</b>
@@ -215,6 +251,8 @@ let cap = null;        // 듣는 중 정보
 let ytPlayer = null, ytReady = false, ytId = null;
 let audioURL = null;
 let A16 = null, srcBuf = null; // 가사 따기용 16kHz 소리
+let rawStereo = null;  // 들은 소리(스테레오, 원래 샘플레이트) — 음원 분리용
+const joinF = arr => { let n=0; arr.forEach(a=>n+=a.length); const o=new Float32Array(n); let k=0; arr.forEach(a=>{ o.set(a,k); k+=a.length; }); return o; };
 
 function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on'),2200); }
 function fmt(s){ s=Math.max(0,Math.floor(s)); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
@@ -284,22 +322,22 @@ async function startCapture(stream, kind, title){
   actx = actx || new (window.AudioContext||window.webkitAudioContext)();
   await actx.resume();
   ST=new KCE.Streamer();
-  const rs=new Resampler(actx.sampleRate), rs16=new Resampler(actx.sampleRate,16000); A16=null; srcBuf=null; const s16=[];
+  const rs=new Resampler(actx.sampleRate), rs16=new Resampler(actx.sampleRate,16000); A16=null; srcBuf=null; resetStems(); const s16=[], rawL=[], rawR=[];
   const src=actx.createMediaStreamSource(stream);
   const sink=actx.createGain(); sink.gain.value=0; sink.connect(actx.destination);
   let node;
-  const onData=d=>{ if(!cap) return; if(cap.t0==null){ cap.t0=performance.now(); if(kind==='yt'&&ytPlayer){ try{ cap.ytStart=ytPlayer.getCurrentTime(); }catch(e){} } } ST.push(rs.process(d)); s16.push(rs16.process(d)); };
+  const onData=(l,r)=>{ if(!cap) return; if(cap.t0==null){ cap.t0=performance.now(); if(kind==='yt'&&ytPlayer){ try{ cap.ytStart=ytPlayer.getCurrentTime(); }catch(e){} } } const d=new Float32Array(l.length); for(let i=0;i<l.length;i++) d[i]=(l[i]+r[i])*0.5; ST.push(rs.process(d)); s16.push(rs16.process(d)); rawL.push(l); rawR.push(r); };
   if(actx.audioWorklet){
     if(!workletOk){
-      const code="class C extends AudioWorkletProcessor{process(i){const c=i[0];if(c&&c.length&&c[0].length){const n=c[0].length,m=new Float32Array(n);for(let k=0;k<c.length;k++){const x=c[k];for(let j=0;j<n;j++)m[j]+=x[j]/c.length;}this.port.postMessage(m,[m.buffer]);}return true;}}registerProcessor('kc-cap',C);";
+      const code="class C extends AudioWorkletProcessor{process(i){const c=i[0];if(c&&c.length&&c[0].length){const l=new Float32Array(c[0]),r=new Float32Array(c[1]||c[0]);this.port.postMessage([l,r],[l.buffer,r.buffer]);}return true;}}registerProcessor('kc-cap2',C);";
       await actx.audioWorklet.addModule(URL.createObjectURL(new Blob([code],{type:'application/javascript'}))); workletOk=true;
     }
-    node=new AudioWorkletNode(actx,'kc-cap'); node.port.onmessage=e=>onData(e.data);
+    node=new AudioWorkletNode(actx,'kc-cap2',{channelCount:2,channelCountMode:'explicit'}); node.port.onmessage=e=>onData(e.data[0],e.data[1]);
   } else {
-    node=actx.createScriptProcessor(4096,1,1); node.onaudioprocess=e=>onData(new Float32Array(e.inputBuffer.getChannelData(0)));
+    node=actx.createScriptProcessor(4096,2,2); node.onaudioprocess=e=>{ const b=e.inputBuffer; onData(new Float32Array(b.getChannelData(0)), new Float32Array(b.numberOfChannels>1?b.getChannelData(1):b.getChannelData(0))); };
   }
   src.connect(node); node.connect(sink);
-  cap={kind,stream,src,node,sink,title,t0:null,ytStart:null,timer:null,s16};
+  cap={kind,stream,src,node,sink,title,t0:null,ytStart:null,timer:null,s16,rawL,rawR,sr:actx.sampleRate};
   stream.getAudioTracks().forEach(t=>t.addEventListener('ended',()=>{ if(cap) finishCapture(); }));
   $('#live').classList.remove('hidden'); $('#result').classList.add('hidden');
   $('#liveSrc').textContent = kind==='yt'?T('유튜브 소리를 듣는 중'):T('마이크로 듣는 중');
@@ -327,6 +365,7 @@ function finishCapture(){
   setTimeout(()=>{
     ST.finish();
     { let n=0; c.s16.forEach(a=>n+=a.length); A16=new Float32Array(n); let o=0; c.s16.forEach(a=>{ A16.set(a,o); o+=a.length; }); }
+    rawStereo={sr:c.sr, L:joinF(c.rawL), R:joinF(c.rawR)}; c.rawL.length=0; c.rawR.length=0;
     const src = c.kind==='yt' ? {kind:'yt', ytId, ytStart:c.ytStart||0} : {kind:'mic'};
     if(c.kind==='mic') setAudio(wavBlob(ST.buf.subarray(0,ST.len)));
     makeResult(src, c.title || (c.kind==='mic'?T('마이크 녹음'):''));
@@ -346,7 +385,7 @@ async function analyzeFile(f){
     const ab=await f.arrayBuffer();
     const tmp=new (window.AudioContext||window.webkitAudioContext)();
     const buf=await new Promise((res,rej)=>{ const p=tmp.decodeAudioData(ab.slice(0),res,rej); if(p&&p.catch) p.catch(rej); });
-    tmp.close&&tmp.close(); srcBuf=buf; A16=null;
+    tmp.close&&tmp.close(); srcBuf=buf; A16=null; rawStereo=null; resetStems();
     const len=Math.ceil(buf.duration*SR);
     const off=new OfflineAudioContext(1,len,SR); const s=off.createBufferSource(); s.buffer=buf; s.connect(off.destination); s.start();
     $('#fileMsg').textContent=T('소리를 준비하는 중…'); bar.style.width='10%';
@@ -409,7 +448,7 @@ function showResult(){
   ks.value=R.shift;
   $('#meterSel').value=R.meter; $('#levelSel').value=R.level;
   const ok=!!ST; $('#bpmHalf').disabled=!ok; $('#bpmDbl').disabled=!ok;
-  renderGrid(); save(); updLyrBtn();
+  renderGrid(); save(); updLyrBtn(); updSepBtn();
   setTimeout(()=>$('#result').scrollIntoView({behavior:'smooth',block:'start'}),60);
 }
 function renderGrid(){
@@ -482,15 +521,17 @@ document.addEventListener('pointerdown',e=>{ if(popAt && !$('#pop').contains(e.t
 // ---------- 듣기 · 따라가기 ----------
 function curTime(){
   if(!R) return null;
+  if(MX.playing) return mxTime();
   if(R.src.kind==='yt'){ if(!ytPlayer||!ytReady||ytId!==R.src.ytId) return null; try{ if(ytPlayer.getPlayerState()!==1) return null; return ytPlayer.getCurrentTime()-(R.src.ytStart||0); }catch(e){ return null; } }
   const a=$('#aud'); if(a.classList.contains('hidden')||a.paused) return null; return a.currentTime;
 }
 function seek(t){
+  if(STEMS){ mxPlay(t); return; }
   if(R.src.kind==='yt'){ if(ytPlayer&&ytReady){ if(ytId!==R.src.ytId){ ytPlayer.loadVideoById(R.src.ytId,(R.src.ytStart||0)+t); ytId=R.src.ytId; } else { ytPlayer.seekTo((R.src.ytStart||0)+t,true); ytPlayer.playVideo(); } } else toast(T('유튜브 영상을 불러오는 중이에요.')); return; }
   const a=$('#aud'); if(a.classList.contains('hidden')){ toast(T('들을 소리가 없어요. 파일을 다시 올려 주세요.')); return; }
   a.currentTime=Math.max(0,t); a.play();
 }
-function stopPlayback(){ try{ $('#aud').pause(); }catch(e){} }
+function stopPlayback(){ try{ $('#aud').pause(); }catch(e){} try{ mxStop(); }catch(e){} }
 let lastNow=-1;
 function follow(){
   const t=curTime();
@@ -505,10 +546,114 @@ function follow(){
 }
 requestAnimationFrame(follow);
 
+
+// ---------- 음원 분리 ----------
+let STEMS=null, sepWorker=null, sepBusy=false;
+const STEM_DEF=[['vocals','🎤 보컬'],['drums','🥁 드럼'],['bass','🎸 베이스'],['other','🎹 그 밖의 악기']];
+const MX={ ctx:null, bufs:null, gains:{}, vol:{vocals:1,drums:1,bass:1,other:1}, mute:{}, srcs:[], playing:false, t0:0, off:0 };
+function resetStems(){ try{ mxStop(); }catch(e){} STEMS=null; MX.bufs=null; const m=$('#mixer'); if(m) m.classList.add('hidden'); updSepBtn&&updSepBtn(); }
+function sepAvail(){ return !!(rawStereo || srcBuf); }
+function updSepBtn(){ const b=$('#sepGo'); if(!b) return; b.disabled=!sepAvail()||sepBusy; }
+async function resampleMono(chs, from, to){
+  const n=chs[0].length, b=new AudioBuffer({length:n,numberOfChannels:chs.length,sampleRate:from}); chs.forEach((c,i)=>b.copyToChannel(c,i));
+  const off=new OfflineAudioContext(1,Math.ceil(n*to/from),to); const s=off.createBufferSource(); s.buffer=b; s.connect(off.destination); s.start();
+  return (await off.startRendering()).getChannelData(0);
+}
+async function get44(){
+  let b=srcBuf;
+  if(!b){ const n=rawStereo.L.length; b=new AudioBuffer({length:n,numberOfChannels:2,sampleRate:rawStereo.sr}); b.copyToChannel(rawStereo.L,0); b.copyToChannel(rawStereo.R,1); }
+  const off=new OfflineAudioContext(2,Math.ceil(b.duration*44100),44100); const s=off.createBufferSource(); s.buffer=b; s.connect(off.destination); s.start();
+  const r=await off.startRendering(); return {left:new Float32Array(r.getChannelData(0)), right:new Float32Array(r.getChannelData(1))};
+}
+$('#sepGo').onclick=async()=>{
+  if(!R||!sepAvail()||sepBusy) return;
+  if(!canTab && !confirm(T('휴대폰·태블릿은 메모리가 부족해서 중간에 멈출 수 있어요. 가능하면 PC에서 해 주세요. 그래도 해 볼까요?'))) return;
+  sepBusy=true; updSepBtn(); stopPlayback();
+  const bar=$('#sepProg i'); $('#sepProg').classList.remove('hidden'); bar.style.width='2%'; $('#sepMsg').textContent=T('준비하는 중…');
+  try{
+    const a=await get44();
+    if(!sepWorker) sepWorker=new Worker('sep-worker.js',{type:'module'});
+    const t0=performance.now(); let tRun=0;
+    sepWorker.onmessage=e=>{
+      const m=e.data;
+      if(m.type==='dl'){ bar.style.width=(2+18*m.loaded/m.total)+'%'; $('#sepMsg').textContent=T('AI 파일을 받는 중… {0}MB / {1}MB (처음 한 번만)', Math.round(m.loaded/1048576), Math.round(m.total/1048576)); }
+      else if(m.type==='stage'){ if(m.stage==='model') $('#sepMsg').textContent=T('AI 파일을 여는 중…'); if(m.stage==='load') $('#sepMsg').textContent=T('AI를 준비하는 중…'); if(m.stage==='run'){ tRun=performance.now(); bar.style.width='20%'; $('#sepMsg').textContent=(m.ep==='webgpu'?T('그래픽 가속으로 나누는 중…'):T('나누는 중… (그래픽 가속 없이 해서 오래 걸려요)')); } }
+      else if(m.type==='prog'){ const p=Math.min(1,m.done/m.total), el=(performance.now()-tRun)/1000, left=p>0?el/p*(1-p):0; bar.style.width=(20+80*p)+'%'; $('#sepMsg').textContent=T('나누는 중… {0}% · 약 {1} 남았어요', Math.round(p*100), fmt(left)); }
+      else if(m.type==='done'){ STEMS=m.stems; sepBusy=false; updSepBtn(); $('#sepProg').classList.add('hidden'); buildMixer(); toast(T('다 나눴어요!')); }
+      else if(m.type==='error'){ sepBusy=false; updSepBtn(); $('#sepMsg').textContent=T('나누지 못했어요: {0}', m.msg); console.error(m.msg); }
+    };
+    sepWorker.onerror=e=>{ sepBusy=false; updSepBtn(); $('#sepMsg').textContent=T('나누지 못했어요: {0}', e.message||''); };
+    sepWorker.postMessage({type:'run', left:a.left, right:a.right, modelUrl:QP.get('sepModel')||null, forceWasm:QP.has('sepWasm')},[a.left.buffer,a.right.buffer]);
+  }catch(err){ sepBusy=false; updSepBtn(); $('#sepMsg').textContent=T('나누지 못했어요: {0}', err.message||err); console.error(err); }
+};
+function buildMixer(){
+  MX.ctx = MX.ctx || new (window.AudioContext||window.webkitAudioContext)();
+  MX.bufs={};
+  STEM_DEF.forEach(([k])=>{ const st=STEMS[k], b=new AudioBuffer({length:st.left.length,numberOfChannels:2,sampleRate:44100}); b.copyToChannel(st.left,0); b.copyToChannel(st.right,1); MX.bufs[k]=b; });
+  MX.dur=MX.bufs.vocals.duration; $('#mxSeek').max=MX.dur; $('#mxSeek').value=0;
+  const rows=$('#mxRows'); rows.innerHTML='';
+  STEM_DEF.forEach(([k,label])=>{
+    const lb=document.createElement('span'); lb.className='lb'; lb.textContent=T(label);
+    const r=document.createElement('input'); r.type='range'; r.min=0; r.max=1.5; r.step=0.05; r.value=MX.vol[k]; r.oninput=()=>{ MX.vol[k]=+r.value; mxApply(); };
+    const mb=document.createElement('button'); mb.className='btn sm mute'; mb.textContent=T('끄기'); mb.onclick=()=>{ MX.mute[k]=!MX.mute[k]; mxApply(); };
+    MX['row_'+k]={r,mb}; rows.append(lb,r,mb);
+  });
+  $('#mixer').classList.remove('hidden'); mxApply();
+}
+function mxApply(){
+  STEM_DEF.forEach(([k])=>{ const row=MX['row_'+k]; if(row){ row.mb.classList.toggle('on',!!MX.mute[k]); row.mb.textContent=MX.mute[k]?T('꺼짐'):T('끄기'); row.r.value=MX.vol[k]; }
+    if(MX.gains[k]) MX.gains[k].gain.value=MX.mute[k]?0:MX.vol[k]; });
+}
+document.querySelectorAll('[data-pre]').forEach(b=>b.onclick=()=>{
+  const p=b.dataset.pre; MX.mute={}; ['vocals','drums','bass','other'].forEach(k=>MX.vol[k]=1);
+  if(p==='mr') MX.mute.vocals=true; if(p==='vo'){ MX.mute.drums=MX.mute.bass=MX.mute.other=true; } if(p==='nodr') MX.mute.drums=true;
+  mxApply(); if(!MX.playing) mxPlay(+$('#mxSeek').value||0);
+});
+function mxTime(){ return MX.playing ? MX.off+(MX.ctx.currentTime-MX.t0) : MX.off; }
+function mxStop(){ MX.srcs.forEach(s=>{ try{ s.stop(); }catch(e){} }); MX.srcs=[]; if(MX.playing){ MX.off=mxTime(); } MX.playing=false; const b=$('#mxPlay'); if(b) b.textContent=T('▶ 듣기'); }
+function mxPlay(t){
+  if(!MX.bufs) return; try{ $('#aud').pause(); }catch(e){} try{ if(ytPlayer) ytPlayer.pauseVideo(); }catch(e){}
+  MX.srcs.forEach(s=>{ try{ s.stop(); }catch(e){} }); MX.srcs=[];
+  MX.ctx.resume(); const at=MX.ctx.currentTime+0.05; MX.off=Math.max(0,Math.min(t,MX.dur-0.05));
+  STEM_DEF.forEach(([k])=>{ const s=MX.ctx.createBufferSource(); s.buffer=MX.bufs[k]; const g=MX.ctx.createGain(); s.connect(g); g.connect(MX.ctx.destination); MX.gains[k]=g; s.start(at,MX.off); MX.srcs.push(s); if(k==='vocals') s.onended=()=>{ if(MX.srcs.includes(s)){ MX.playing=false; MX.off=0; MX.srcs=[]; $('#mxPlay').textContent=T('▶ 듣기'); } }; });
+  MX.t0=at; MX.playing=true; mxApply(); $('#mxPlay').textContent=T('⏸ 멈춤');
+}
+$('#mxPlay').onclick=()=>{ if(MX.playing) mxStop(); else mxPlay(MX.off||0); };
+$('#mxSeek').oninput=()=>{ const t=+$('#mxSeek').value; if(MX.playing) mxPlay(t); else { MX.off=t; $('#mxTime').textContent=fmt(t)+' / '+fmt(MX.dur); } };
+setInterval(()=>{ if(MX.bufs && MX.playing){ const t=mxTime(); $('#mxSeek').value=t; $('#mxTime').textContent=fmt(t)+' / '+fmt(MX.dur); } },250);
+function wav16(L,Rr,sr){
+  const n=L.length, ch=Rr?2:1, b=new ArrayBuffer(44+n*2*ch), v=new DataView(b);
+  const w=(o,s)=>{ for(let i=0;i<s.length;i++) v.setUint8(o+i,s.charCodeAt(i)); };
+  w(0,'RIFF'); v.setUint32(4,36+n*2*ch,true); w(8,'WAVE'); w(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,ch,true);
+  v.setUint32(24,sr,true); v.setUint32(28,sr*2*ch,true); v.setUint16(32,2*ch,true); v.setUint16(34,16,true); w(36,'data'); v.setUint32(40,n*2*ch,true);
+  let o=44; for(let i=0;i<n;i++){ v.setInt16(o,Math.max(-1,Math.min(1,L[i]))*32767,true); o+=2; if(Rr){ v.setInt16(o,Math.max(-1,Math.min(1,Rr[i]))*32767,true); o+=2; } }
+  return new Blob([b],{type:'audio/wav'});
+}
+function dl(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name.replace(/[\\/:*?"<>|]/g,'_'); a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
+function mixNow(){
+  const n=STEMS.vocals.left.length, L=new Float32Array(n), Rr=new Float32Array(n);
+  STEM_DEF.forEach(([k])=>{ const g=MX.mute[k]?0:MX.vol[k]; if(!g) return; const a=STEMS[k].left, b=STEMS[k].right; for(let i=0;i<n;i++){ L[i]+=a[i]*g; Rr[i]+=b[i]*g; } });
+  return {L,R:Rr};
+}
+function mixName(){ const on=STEM_DEF.filter(([k])=>!MX.mute[k]&&MX.vol[k]>0).map(([k])=>k); if(on.length===4) return 'all'; if(on.length===3&&!on.includes('vocals')) return 'MR'; if(on.length===1) return on[0]; return on.join('+'); }
+$('#mxSave').onclick=()=>{ const m=mixNow(); dl(wav16(m.L,m.R,44100),(R.title||'audio')+' - '+mixName()+'.wav'); };
+$('#mxSaveAll').onclick=async()=>{ for(const [k] of STEM_DEF){ dl(wav16(STEMS[k].left,STEMS[k].right,44100),(R.title||'audio')+' - '+k+'.wav'); await new Promise(r=>setTimeout(r,600)); } };
+$('#mxChords').onclick=async()=>{
+  if(!STEMS||!R) return; if(Object.keys(R.edits).length && !confirm(T('고친 코드가 처음 상태로 돌아가요. 계속할까요?'))) return;
+  toast(T('정리하는 중…'));
+  const n=STEMS.bass.left.length, mono=new Float32Array(n);
+  for(const k of ['bass','other']){ const a=STEMS[k].left,b=STEMS[k].right; for(let i=0;i<n;i++) mono[i]+=(a[i]+b[i])*0.5; }
+  const x=await resampleMono([mono],44100,KCE.SR);
+  const st=new KCE.Streamer(); for(let i=0;i<x.length;i+=KCE.SR*8){ st.push(x.subarray(i,i+KCE.SR*8)); await new Promise(r=>setTimeout(r,0)); } st.finish();
+  const an=KCE.analyze(st,{beats:R.an.beats,bpm:R.an.bpm});
+  Object.assign(R.an,{chroma:an.chroma.map(r3), bass:an.bass.map(r3), energy:r3(an.energy), key:an.key, tuning:an.tuning});
+  R.edits={}; decodeAll(R.meter==='auto'); renderGrid(); save(); toast(T('나눈 소리로 코드를 다시 찾았어요.'));
+};
+
 // ---------- 가사 따기 ----------
 let lyrWorker=null, lyrBusy=false;
 const QP=new URLSearchParams(location.search);
-function lyrAvail(){ return !!(A16 || srcBuf); }
+function lyrAvail(){ return !!(A16 || srcBuf || STEMS); }
 let lyrNote0=null;
 function updLyrBtn(){ const ok=lyrAvail(); if(lyrNote0==null) lyrNote0=$('#lyrNote').textContent; $('#lyrGo').disabled=!ok||lyrBusy; $('#lyrNote').textContent = (!ok&&R) ? T('가사를 따려면 음원을 다시 들려주세요. (저장된 결과에는 소리가 없어요)') : lyrNote0; }
 function lineOfTime(t){
@@ -522,6 +667,7 @@ function placeLyrics(segs, only){
   for(const li in L){ if(only && !only.has(+li)) continue; R.lyrics[li]=L[li].join(' '); }
 }
 async function get16k(){
+  if(STEMS){ if(!STEMS.v16) STEMS.v16=await resampleMono([STEMS.vocals.left,STEMS.vocals.right],44100,16000); return STEMS.v16; }
   if(A16) return A16;
   const len=Math.ceil(srcBuf.duration*16000); const off=new OfflineAudioContext(1,len,16000);
   const s=off.createBufferSource(); s.buffer=srcBuf; s.connect(off.destination); s.start();
