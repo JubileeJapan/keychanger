@@ -424,6 +424,11 @@ function fixLine(raw){
   const n=normGlyphs(raw); if(n!==raw && isChordLine(n)) return {line:n};
   const m=LABEL_PREFIX_RE.exec(n);
   if(m && isChordLine(m[3])) return {label:m[1].trim().replace(/^\[|\]$/g,'').replace(/:$/,''), line:' '.repeat(m[1].length+m[2].length)+m[3]};
+  // 코드 사이에 OCR 찌꺼기(기호 1~2글자)가 조금 섞여 있어도 코드 줄로 보기 — 찌꺼기는 그대로 둠
+  { const toks=n.trim().split(/\s+/).filter(Boolean); let c=0, j=0, bad=false;
+    for(const t of toks){ if(IGNORE_RE.test(t)) continue; if(isChordToken(t)) { c++; continue; }
+      if(t.length<=2 && !/[A-Za-z\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af0-9]/.test(t)) { j++; continue; } bad=true; break; }
+    if(!bad && c>=2 && c>=j) return {line:n}; }
   return {line:raw, none:true};
 }
 function trToken(tok, shift, arr){
